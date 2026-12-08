@@ -41,6 +41,12 @@ class MockElement extends MockEventTarget {
         this.id = '';
         this.innerHTML = '';
         this.textContent = '';
+        const classes = new Set();
+        this.classList = {
+            add: (name) => classes.add(name),
+            remove: (name) => classes.delete(name),
+            contains: (name) => classes.has(name)
+        };
     }
 
     appendChild(child) {
@@ -62,6 +68,10 @@ class MockElement extends MockEventTarget {
             if (descendant) return descendant;
         }
         return null;
+    }
+
+    querySelectorAll() {
+        return [];
     }
 
     setAttribute(name, value) {
@@ -286,5 +296,41 @@ test('connectedCallback creates the viewer container and reuses host OpenSeadrag
 
     assert.ok(viewer.shadowRoot.getElementById('viewer'));
     assert.equal(document.getElementById('osd-script'), null);
+    unmountViewer(viewer);
+});
+
+test('overlay-scope recreates host ancestor classes inside the shadow tree', () => {
+    const viewer = mountViewer();
+
+    viewer.setAttribute('overlay-scope', 'ediromWindow editionScope');
+
+    const scopeEl = viewer.shadowRoot.getElementById('viewer');
+    assert.equal(scopeEl.classList.contains('ediromWindow'), true);
+    assert.equal(scopeEl.classList.contains('editionScope'), true);
+    unmountViewer(viewer);
+});
+
+test('changing overlay-scope replaces the previously applied classes', () => {
+    const viewer = mountViewer();
+    const scopeEl = viewer.shadowRoot.getElementById('viewer');
+
+    viewer.setAttribute('overlay-scope', 'ediromWindow');
+    viewer.setAttribute('overlay-scope', 'otherWrapper');
+
+    assert.equal(scopeEl.classList.contains('ediromWindow'), false);
+    assert.equal(scopeEl.classList.contains('otherWrapper'), true);
+    unmountViewer(viewer);
+});
+
+test('overlay-scope keeps classes a host added itself', () => {
+    const viewer = mountViewer();
+    const scopeEl = viewer.shadowRoot.getElementById('viewer');
+    scopeEl.classList.add('host-managed');
+
+    viewer.setAttribute('overlay-scope', 'ediromWindow');
+    viewer.setAttribute('overlay-scope', '');
+
+    assert.equal(scopeEl.classList.contains('host-managed'), true);
+    assert.equal(scopeEl.classList.contains('ediromWindow'), false);
     unmountViewer(viewer);
 });

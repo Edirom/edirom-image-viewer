@@ -1,4 +1,4 @@
-/**
+            /**
  * Custom Web Component for viewing IIIF images using the OpenSeadragon viewer.
  * 
  * <edirom-image-viewer> provides an interface to load, view, and interact with IIIF images
@@ -45,6 +45,12 @@
  *   The `type` is an opaque string the host assigns (e.g. "measure", "mdiv",
  *   "annotation"). A single map drives BOTH navigation and overlay rendering,
  *   so the component is independent of any source format (MEI, TEI, …).
+ * @attribute {string} overlay-scope - Whitespace-separated CSS class names the
+ *   host's overlay stylesheets use as an ancestor scope. The component puts
+ *   these classes on the wrapper inside its shadow root that contains the
+ *   OpenSeadragon overlays, so selectors such as
+ *   `.ediromWindow .annotation .annotIcon` keep matching even though the
+ *   original ancestor lives in the host document (outside the shadow tree).
  * @attribute {string} zone - Key of the zone to navigate to (must exist in zones-data).
  *   An optional trailing "|nonce" is stripped before lookup so that repeating
  *   the same zone still re-fires attributeChangedCallback.
@@ -242,7 +248,7 @@ class EdiromOpenseadragon extends HTMLElement {
      * @returns {Array<string>} The list of observed attributes.
      */
     static get observedAttributes() {
-        return ['preserveviewport', 'clicktozoom', 'minzoomlevel', 'maxzoomlevel', 'shownavigationcontrol', 'sequencemode', 'shownavigator', 'showzoomcontrol', 'showhomecontrol', 'showfullpagecontrol', 'showsequencecontrol', 'tilesources', 'pagenumber', 'zoom', 'rotation', 'triggerhome', 'triggerfullscreen', 'openseadragon-options', 'zones-data', 'zone', 'visible-types', 'hidden-filters', 'fitrect', 'view-mode', 'layers-data', 'visible-layers', 'overlay-stylesheets'];
+        return ['preserveviewport', 'clicktozoom', 'minzoomlevel', 'maxzoomlevel', 'shownavigationcontrol', 'sequencemode', 'shownavigator', 'showzoomcontrol', 'showhomecontrol', 'showfullpagecontrol', 'showsequencecontrol', 'tilesources', 'pagenumber', 'zoom', 'rotation', 'triggerhome', 'triggerfullscreen', 'openseadragon-options', 'zones-data', 'zone', 'visible-types', 'hidden-filters', 'fitrect', 'view-mode', 'layers-data', 'visible-layers', 'overlay-stylesheets', 'overlay-scope'];
     }
 
     /**
@@ -312,6 +318,13 @@ class EdiromOpenseadragon extends HTMLElement {
         this.viewerDiv.style.height = '100%';
         this.shadowRoot.appendChild(this.viewerDiv);
 
+        // Recreate the host-side ancestor scopes named by `overlay-scope`
+        // (e.g. the `.ediromWindow` wrapper editions' overlay CSS is scoped to)
+        // inside this shadow root. Cloned stylesheets alone are not enough:
+        // the shadow boundary removes the light-DOM ancestor chain, so
+        // `.ediromWindow .annotation .annotIcon` could never match.
+        this._applyOverlayScope(this.getAttribute('overlay-scope'));
+
         // Load the vendored OpenSeadragon build into document.head so it runs in the global scope (scripts appended to a shadow root do not execute). Reuses a host-provided copy when present, and deduplicates the injection across all viewer instances.
         _ensureOpenSeadragon()
             .then(() => {
@@ -346,6 +359,38 @@ class EdiromOpenseadragon extends HTMLElement {
             link.setAttribute('data-overlay-stylesheet', '');
             this.shadowRoot.appendChild(link);
         });
+    }
+
+    /**
+     * Records the host-provided overlay ancestor scope classes and (re)applies
+     * them to the viewer container. The host sets this to the class of the
+     * light-DOM wrapper its stylesheets are scoped to, e.g. `ediromWindow`;
+     * inside the shadow root that ancestor does not exist, so cloned selectors
+     * such as `.ediromWindow .annotation .annotIcon` would otherwise never
+     * match.
+     *
+     * The classes are applied to the component's own viewer container (the
+     * ancestor of OpenSeadragon's canvas and overlay layer), so they survive
+     * OpenSeadragon rebuilds without depending on its internals.
+     * @param {string} rawValue - Whitespace-separated class names (or null).
+     * @private
+     */
+    _applyOverlayScope(rawValue) {
+        const wanted = String(rawValue || '').split(/\s+/).filter(Boolean);
+
+        const scopeEl = this.viewerDiv || this.shadowRoot;
+        if (!scopeEl || !scopeEl.classList) return;
+
+        const previous = Array.isArray(this._appliedOverlayScopeClasses)
+            ? this._appliedOverlayScopeClasses : [];
+
+        // Remove only classes this method added previously; leave classes the
+        // host or OpenSeadragon put on the element untouched.
+        previous.forEach(function (cls) {
+            if (wanted.indexOf(cls) === -1) scopeEl.classList.remove(cls);
+        });
+        wanted.forEach(function (cls) { scopeEl.classList.add(cls); });
+        this._appliedOverlayScopeClasses = wanted.slice();
     }
 
     /**
@@ -431,6 +476,10 @@ class EdiromOpenseadragon extends HTMLElement {
 
             case 'overlay-stylesheets':
                 this._applyOverlayStylesheets(newPropertyValue);
+                break;
+
+            case 'overlay-scope':
+                this._applyOverlayScope(newPropertyValue);
                 break;
 
             case 'zones-data':
