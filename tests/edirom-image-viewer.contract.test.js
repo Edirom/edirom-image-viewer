@@ -299,6 +299,69 @@ test('connectedCallback creates the viewer container and reuses host OpenSeadrag
     unmountViewer(viewer);
 });
 
+test('tilesources set before connection do not report OpenSeadragon as missing', () => {
+    const viewer = new EdiromImageViewer();
+    const originalOpenSeadragon = window.OpenSeadragon;
+    const errors = [];
+    const originalError = console.error;
+
+    try {
+        window.OpenSeadragon = undefined;
+        console.error = (...args) => errors.push(args);
+        viewer.setAttribute('tilesources', '[]');
+
+        assert.deepEqual(errors, []);
+    } finally {
+        window.OpenSeadragon = originalOpenSeadragon;
+        console.error = originalError;
+    }
+});
+
+test('fitrect set before the image opens is applied after OpenSeadragon opens it', () => {
+    const viewer = new EdiromImageViewer();
+    const originalOpenSeadragon = global.OpenSeadragon;
+    const originalWindowOpenSeadragon = window.OpenSeadragon;
+    const handlers = {};
+    const fittedRects = [];
+    const imageRect = { x: 10, y: 20, width: 30, height: 40 };
+    const osdViewer = {
+        world: {
+            getItemAt: () => ({
+                imageToViewportRectangle: () => imageRect
+            })
+        },
+        viewport: {
+            fitBoundsWithConstraints: (rect) => fittedRects.push(rect)
+        },
+        addHandler(name, handler) {
+            handlers[name] = handler;
+        },
+        addOnceHandler(name, handler) {
+            handlers[name] = handler;
+        },
+        removeHandler() {}
+    };
+
+    try {
+        global.OpenSeadragon = () => osdViewer;
+        window.OpenSeadragon = global.OpenSeadragon;
+        viewer.viewerDiv = {};
+
+        viewer.fitImageRect(1, 2, 3, 4);
+        assert.deepEqual(viewer._pendingFitRect, { x: 1, y: 2, width: 3, height: 4 });
+
+        viewer.initializeViewer([]);
+        assert.deepEqual(fittedRects, []);
+
+        handlers.open();
+        assert.deepEqual(fittedRects, [imageRect]);
+        assert.equal(viewer._pendingFitRect, null);
+    } finally {
+        global.OpenSeadragon = originalOpenSeadragon;
+        window.OpenSeadragon = originalWindowOpenSeadragon;
+    }
+});
+
 test('overlay-scope recreates host ancestor classes inside the shadow tree', () => {
     const viewer = mountViewer();
 

@@ -142,6 +142,8 @@ class EdiromOpenseadragon extends HTMLElement {
 
         /** @type {OpenSeadragon.Viewer} OpenSeadragon viewer instance */
         this.openSeaDragon = null;
+        this._openSeadragonLoadPending = false;
+        this._imageReady = false;
         
         /** @type {number} Total number of tile sources (images/pages) */
         this.totalTileSources = 0;
@@ -326,11 +328,14 @@ class EdiromOpenseadragon extends HTMLElement {
         this._applyOverlayScope(this.getAttribute('overlay-scope'));
 
         // Load the vendored OpenSeadragon build into document.head so it runs in the global scope (scripts appended to a shadow root do not execute). Reuses a host-provided copy when present, and deduplicates the injection across all viewer instances.
+        this._openSeadragonLoadPending = true;
         _ensureOpenSeadragon()
             .then(() => {
+                this._openSeadragonLoadPending = false;
                 this.set('tilesources', this.getAttribute('tilesources'));
             })
             .catch((err) => {
+                this._openSeadragonLoadPending = false;
                 console.error('Image Viewer: could not load OpenSeadragon.', err);
             });
     }
@@ -607,17 +612,12 @@ class EdiromOpenseadragon extends HTMLElement {
      * For IIIF manifests, fetches and parses the manifest to extract image URLs.
      */
     displayOpenSeadragon() {
-        if (window.OpenSeadragon) {
+        // Attribute callbacks can run before connectedCallback creates the
+        // viewer container, or while that callback is still loading the library.
+        // connectedCallback retries the current tilesources once loading ends.
+        if (!this.viewerDiv || this._openSeadragonLoadPending) return;
 
-            // The viewer container is created in connectedCallback. When a
-            // viewer element is created after OpenSeadragon has already loaded
-            // (e.g. the per-voice viewers of the measure-based view), the
-            // initial `tilesources` attribute fires attributeChangedCallback —
-            // and thus this method — BEFORE connectedCallback has run, so
-            // this.viewerDiv is still null and `new OpenSeadragon.Viewer`
-            // crashes on element.appendChild. Bail out here; connectedCallback
-            // re-sets `tilesources` once the container exists.
-            if (!this.viewerDiv) return;
+        if (window.OpenSeadragon) {
 
             if(this.openSeaDragon) {
                 this.openSeaDragon.destroy();
@@ -681,6 +681,8 @@ class EdiromOpenseadragon extends HTMLElement {
         }
         
         try {
+            this._imageReady = false;
+
             // Store the tile sources count
             this.totalTileSources = Array.isArray(tileSources) ? tileSources.length : 1;
 
@@ -727,6 +729,10 @@ class EdiromOpenseadragon extends HTMLElement {
                 // Merge additional options from openseadragon-options attribute
                 ...this.options
             });
+            this.openSeaDragon.addOnceHandler('open', () => {
+                this._imageReady = true;
+                this._applyPendingFitRect();
+            });
             console.log('OpenSeadragon viewer initialized successfully:', this.openSeaDragon);
 
             this.openSeaDragon.isFullPage = () => this.isFullScreen();
@@ -770,6 +776,7 @@ class EdiromOpenseadragon extends HTMLElement {
             this.openSeaDragon.addHandler('page', (event) => {
                 // Keep the requested page in step with native navigation, so a rebuilt viewer opens here.
                 this.pagenumber = String(event.page + 1);
+                this._imageReady = false;
                 this._firePageChanged(event.page + 1);
 
                 // Re-render the visible overlays for the new page once its tiles
@@ -784,6 +791,10 @@ class EdiromOpenseadragon extends HTMLElement {
                     this._renderLayers();
                 };
                 this._onceTileReady(renderOverlays);
+                this._onceTileReady(() => {
+                    this._imageReady = true;
+                    this._applyPendingFitRect();
+                });
                 setTimeout(renderOverlays, 250);
 
                 if (!this._pendingZoneAfterPageChange) return;
@@ -1080,18 +1091,15 @@ class EdiromOpenseadragon extends HTMLElement {
      * @param {number} height - Height in image pixels.
      */
     fitImageRect(x, y, width, height) {
-        if (!this.openSeaDragon) return;
+        const pendingRect = { x: x, y: y, width: width, height: height };
+        if (!this.openSeaDragon || !this._imageReady) {
+            this._pendingFitRect = pendingRect;
+            return;
+        }
+
         const tiledImage = this.openSeaDragon.world.getItemAt(0);
         if (!tiledImage) {
-            // Tiles not loaded yet (e.g. a freshly created measure-based
-            // viewer): remember the rect and apply it once the image opens, so
-            // the zone is zoomed to instead of staying on the whole-image
-            // (home) view.
-            this._pendingFitRect = { x: x, y: y, width: width, height: height };
-            this.openSeaDragon.addOnceHandler('open', () => {
-                const r = this._pendingFitRect;
-                if (r) { this._pendingFitRect = null; this.fitImageRect(r.x, r.y, r.width, r.height); }
-            });
+            this._pendingFitRect = pendingRect;
             return;
         }
         this._pendingFitRect = null;
@@ -1099,6 +1107,12 @@ class EdiromOpenseadragon extends HTMLElement {
             Number(x), Number(y), Number(width), Number(height));
         // Smooth spring animation into the rect (animated, like _applyZone).
         this.openSeaDragon.viewport.fitBoundsWithConstraints(rect);
+    }
+
+    _applyPendingFitRect() {
+        const rect = this._pendingFitRect;
+        if (!rect) return;
+        this.fitImageRect(rect.x, rect.y, rect.width, rect.height);
     }
 
     // ---------------------------------------------------------------
