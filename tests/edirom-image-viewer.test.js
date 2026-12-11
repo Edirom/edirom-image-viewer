@@ -291,6 +291,37 @@ test('_zoneHiddenByFilter matches any configured hidden token', () => {
     assert.equal(viewer._zoneHiddenByFilter(['category:music']), false);
 });
 
+test('_applyOverlayVisibility hides a badge matching a hidden category', () => {
+    const viewer = createViewer();
+    const filteredBadge = { style: {} };
+    const visibleBadge = { style: {} };
+    const sharedContainer = { style: {} };
+    viewer._hiddenFilters = ['category:editorial'];
+    viewer._overlayBadges = [
+        {
+            element: filteredBadge,
+            containerId: 'shared',
+            filters: ['category:editorial'],
+            filterable: true
+        },
+        {
+            element: visibleBadge,
+            containerId: 'shared',
+            filters: ['category:music'],
+            filterable: true
+        }
+    ];
+    viewer._overlayContainers = { shared: sharedContainer };
+
+    viewer._applyOverlayVisibility();
+
+    assert.equal(filteredBadge.style.display, 'none');
+    assert.equal(filteredBadge.style.visibility, 'hidden');
+    assert.equal(visibleBadge.style.display, '');
+    assert.equal(visibleBadge.style.visibility, '');
+    assert.equal(sharedContainer.style.visibility, '');
+});
+
 test('setZoom clamps the requested level to viewport limits', () => {
     const viewer = createViewer();
     let appliedZoom = null;

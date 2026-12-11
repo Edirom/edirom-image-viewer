@@ -1338,6 +1338,7 @@ class EdiromOpenseadragon extends HTMLElement {
         (this._overlayBadges || []).forEach(function (rec) {
             const visible = !rec.filterable || !me._zoneHiddenByFilter(rec.filters);
             rec.element.style.display = visible ? '' : 'none';
+            rec.element.style.visibility = visible ? '' : 'hidden';
             if (visible) containerHasVisible[rec.containerId] = true;
         });
 
