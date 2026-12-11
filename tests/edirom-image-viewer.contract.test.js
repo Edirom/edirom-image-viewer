@@ -41,6 +41,12 @@ class MockElement extends MockEventTarget {
         this.id = '';
         this.innerHTML = '';
         this.textContent = '';
+        const classes = new Set();
+        this.classList = {
+            add: (name) => classes.add(name),
+            remove: (name) => classes.delete(name),
+            contains: (name) => classes.has(name)
+        };
     }
 
     appendChild(child) {
@@ -62,6 +68,10 @@ class MockElement extends MockEventTarget {
             if (descendant) return descendant;
         }
         return null;
+    }
+
+    querySelectorAll() {
+        return [];
     }
 
     setAttribute(name, value) {
@@ -286,5 +296,104 @@ test('connectedCallback creates the viewer container and reuses host OpenSeadrag
 
     assert.ok(viewer.shadowRoot.getElementById('viewer'));
     assert.equal(document.getElementById('osd-script'), null);
+    unmountViewer(viewer);
+});
+
+test('tilesources set before connection do not report OpenSeadragon as missing', () => {
+    const viewer = new EdiromImageViewer();
+    const originalOpenSeadragon = window.OpenSeadragon;
+    const errors = [];
+    const originalError = console.error;
+
+    try {
+        window.OpenSeadragon = undefined;
+        console.error = (...args) => errors.push(args);
+        viewer.setAttribute('tilesources', '[]');
+
+        assert.deepEqual(errors, []);
+    } finally {
+        window.OpenSeadragon = originalOpenSeadragon;
+        console.error = originalError;
+    }
+});
+
+test('fitrect set before the image opens is applied after OpenSeadragon opens it', () => {
+    const viewer = new EdiromImageViewer();
+    const originalOpenSeadragon = global.OpenSeadragon;
+    const originalWindowOpenSeadragon = window.OpenSeadragon;
+    const handlers = {};
+    const fittedRects = [];
+    const imageRect = { x: 10, y: 20, width: 30, height: 40 };
+    const osdViewer = {
+        world: {
+            getItemAt: () => ({
+                imageToViewportRectangle: () => imageRect
+            })
+        },
+        viewport: {
+            fitBoundsWithConstraints: (rect) => fittedRects.push(rect)
+        },
+        addHandler(name, handler) {
+            handlers[name] = handler;
+        },
+        addOnceHandler(name, handler) {
+            handlers[name] = handler;
+        },
+        removeHandler() {}
+    };
+
+    try {
+        global.OpenSeadragon = () => osdViewer;
+        window.OpenSeadragon = global.OpenSeadragon;
+        viewer.viewerDiv = {};
+
+        viewer.fitImageRect(1, 2, 3, 4);
+        assert.deepEqual(viewer._pendingFitRect, { x: 1, y: 2, width: 3, height: 4 });
+
+        viewer.initializeViewer([]);
+        assert.deepEqual(fittedRects, []);
+
+        handlers.open();
+        assert.deepEqual(fittedRects, [imageRect]);
+        assert.equal(viewer._pendingFitRect, null);
+    } finally {
+        global.OpenSeadragon = originalOpenSeadragon;
+        window.OpenSeadragon = originalWindowOpenSeadragon;
+    }
+});
+
+test('overlay-scope recreates host ancestor classes inside the shadow tree', () => {
+    const viewer = mountViewer();
+
+    viewer.setAttribute('overlay-scope', 'ediromWindow editionScope');
+
+    const scopeEl = viewer.shadowRoot.getElementById('viewer');
+    assert.equal(scopeEl.classList.contains('ediromWindow'), true);
+    assert.equal(scopeEl.classList.contains('editionScope'), true);
+    unmountViewer(viewer);
+});
+
+test('changing overlay-scope replaces the previously applied classes', () => {
+    const viewer = mountViewer();
+    const scopeEl = viewer.shadowRoot.getElementById('viewer');
+
+    viewer.setAttribute('overlay-scope', 'ediromWindow');
+    viewer.setAttribute('overlay-scope', 'otherWrapper');
+
+    assert.equal(scopeEl.classList.contains('ediromWindow'), false);
+    assert.equal(scopeEl.classList.contains('otherWrapper'), true);
+    unmountViewer(viewer);
+});
+
+test('overlay-scope keeps classes a host added itself', () => {
+    const viewer = mountViewer();
+    const scopeEl = viewer.shadowRoot.getElementById('viewer');
+    scopeEl.classList.add('host-managed');
+
+    viewer.setAttribute('overlay-scope', 'ediromWindow');
+    viewer.setAttribute('overlay-scope', '');
+
+    assert.equal(scopeEl.classList.contains('host-managed'), true);
+    assert.equal(scopeEl.classList.contains('ediromWindow'), false);
     unmountViewer(viewer);
 });

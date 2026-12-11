@@ -1,4 +1,4 @@
-/**
+            /**
  * Custom Web Component for viewing IIIF images using the OpenSeadragon viewer.
  * 
  * <edirom-image-viewer> provides an interface to load, view, and interact with IIIF images
@@ -45,6 +45,12 @@
  *   The `type` is an opaque string the host assigns (e.g. "measure", "mdiv",
  *   "annotation"). A single map drives BOTH navigation and overlay rendering,
  *   so the component is independent of any source format (MEI, TEI, …).
+ * @attribute {string} overlay-scope - Whitespace-separated CSS class names the
+ *   host's overlay stylesheets use as an ancestor scope. The component puts
+ *   these classes on the wrapper inside its shadow root that contains the
+ *   OpenSeadragon overlays, so selectors such as
+ *   `.ediromWindow .annotation .annotIcon` keep matching even though the
+ *   original ancestor lives in the host document (outside the shadow tree).
  * @attribute {string} zone - Key of the zone to navigate to (must exist in zones-data).
  *   An optional trailing "|nonce" is stripped before lookup so that repeating
  *   the same zone still re-fires attributeChangedCallback.
@@ -136,6 +142,8 @@ class EdiromOpenseadragon extends HTMLElement {
 
         /** @type {OpenSeadragon.Viewer} OpenSeadragon viewer instance */
         this.openSeaDragon = null;
+        this._openSeadragonLoadPending = false;
+        this._imageReady = false;
         
         /** @type {number} Total number of tile sources (images/pages) */
         this.totalTileSources = 0;
@@ -242,7 +250,7 @@ class EdiromOpenseadragon extends HTMLElement {
      * @returns {Array<string>} The list of observed attributes.
      */
     static get observedAttributes() {
-        return ['preserveviewport', 'clicktozoom', 'minzoomlevel', 'maxzoomlevel', 'shownavigationcontrol', 'sequencemode', 'shownavigator', 'showzoomcontrol', 'showhomecontrol', 'showfullpagecontrol', 'showsequencecontrol', 'tilesources', 'pagenumber', 'zoom', 'rotation', 'triggerhome', 'triggerfullscreen', 'openseadragon-options', 'zones-data', 'zone', 'visible-types', 'hidden-filters', 'fitrect', 'view-mode', 'layers-data', 'visible-layers', 'overlay-stylesheets'];
+        return ['preserveviewport', 'clicktozoom', 'minzoomlevel', 'maxzoomlevel', 'shownavigationcontrol', 'sequencemode', 'shownavigator', 'showzoomcontrol', 'showhomecontrol', 'showfullpagecontrol', 'showsequencecontrol', 'tilesources', 'pagenumber', 'zoom', 'rotation', 'triggerhome', 'triggerfullscreen', 'openseadragon-options', 'zones-data', 'zone', 'visible-types', 'hidden-filters', 'fitrect', 'view-mode', 'layers-data', 'visible-layers', 'overlay-stylesheets', 'overlay-scope'];
     }
 
     /**
@@ -312,12 +320,22 @@ class EdiromOpenseadragon extends HTMLElement {
         this.viewerDiv.style.height = '100%';
         this.shadowRoot.appendChild(this.viewerDiv);
 
+        // Recreate the host-side ancestor scopes named by `overlay-scope`
+        // (e.g. the `.ediromWindow` wrapper editions' overlay CSS is scoped to)
+        // inside this shadow root. Cloned stylesheets alone are not enough:
+        // the shadow boundary removes the light-DOM ancestor chain, so
+        // `.ediromWindow .annotation .annotIcon` could never match.
+        this._applyOverlayScope(this.getAttribute('overlay-scope'));
+
         // Load the vendored OpenSeadragon build into document.head so it runs in the global scope (scripts appended to a shadow root do not execute). Reuses a host-provided copy when present, and deduplicates the injection across all viewer instances.
+        this._openSeadragonLoadPending = true;
         _ensureOpenSeadragon()
             .then(() => {
+                this._openSeadragonLoadPending = false;
                 this.set('tilesources', this.getAttribute('tilesources'));
             })
             .catch((err) => {
+                this._openSeadragonLoadPending = false;
                 console.error('Image Viewer: could not load OpenSeadragon.', err);
             });
     }
@@ -346,6 +364,38 @@ class EdiromOpenseadragon extends HTMLElement {
             link.setAttribute('data-overlay-stylesheet', '');
             this.shadowRoot.appendChild(link);
         });
+    }
+
+    /**
+     * Records the host-provided overlay ancestor scope classes and (re)applies
+     * them to the viewer container. The host sets this to the class of the
+     * light-DOM wrapper its stylesheets are scoped to, e.g. `ediromWindow`;
+     * inside the shadow root that ancestor does not exist, so cloned selectors
+     * such as `.ediromWindow .annotation .annotIcon` would otherwise never
+     * match.
+     *
+     * The classes are applied to the component's own viewer container (the
+     * ancestor of OpenSeadragon's canvas and overlay layer), so they survive
+     * OpenSeadragon rebuilds without depending on its internals.
+     * @param {string} rawValue - Whitespace-separated class names (or null).
+     * @private
+     */
+    _applyOverlayScope(rawValue) {
+        const wanted = String(rawValue || '').split(/\s+/).filter(Boolean);
+
+        const scopeEl = this.viewerDiv || this.shadowRoot;
+        if (!scopeEl || !scopeEl.classList) return;
+
+        const previous = Array.isArray(this._appliedOverlayScopeClasses)
+            ? this._appliedOverlayScopeClasses : [];
+
+        // Remove only classes this method added previously; leave classes the
+        // host or OpenSeadragon put on the element untouched.
+        previous.forEach(function (cls) {
+            if (wanted.indexOf(cls) === -1) scopeEl.classList.remove(cls);
+        });
+        wanted.forEach(function (cls) { scopeEl.classList.add(cls); });
+        this._appliedOverlayScopeClasses = wanted.slice();
     }
 
     /**
@@ -431,6 +481,10 @@ class EdiromOpenseadragon extends HTMLElement {
 
             case 'overlay-stylesheets':
                 this._applyOverlayStylesheets(newPropertyValue);
+                break;
+
+            case 'overlay-scope':
+                this._applyOverlayScope(newPropertyValue);
                 break;
 
             case 'zones-data':
@@ -558,17 +612,12 @@ class EdiromOpenseadragon extends HTMLElement {
      * For IIIF manifests, fetches and parses the manifest to extract image URLs.
      */
     displayOpenSeadragon() {
-        if (window.OpenSeadragon) {
+        // Attribute callbacks can run before connectedCallback creates the
+        // viewer container, or while that callback is still loading the library.
+        // connectedCallback retries the current tilesources once loading ends.
+        if (!this.viewerDiv || this._openSeadragonLoadPending) return;
 
-            // The viewer container is created in connectedCallback. When a
-            // viewer element is created after OpenSeadragon has already loaded
-            // (e.g. the per-voice viewers of the measure-based view), the
-            // initial `tilesources` attribute fires attributeChangedCallback —
-            // and thus this method — BEFORE connectedCallback has run, so
-            // this.viewerDiv is still null and `new OpenSeadragon.Viewer`
-            // crashes on element.appendChild. Bail out here; connectedCallback
-            // re-sets `tilesources` once the container exists.
-            if (!this.viewerDiv) return;
+        if (window.OpenSeadragon) {
 
             if(this.openSeaDragon) {
                 this.openSeaDragon.destroy();
@@ -632,6 +681,8 @@ class EdiromOpenseadragon extends HTMLElement {
         }
         
         try {
+            this._imageReady = false;
+
             // Store the tile sources count
             this.totalTileSources = Array.isArray(tileSources) ? tileSources.length : 1;
 
@@ -678,6 +729,10 @@ class EdiromOpenseadragon extends HTMLElement {
                 // Merge additional options from openseadragon-options attribute
                 ...this.options
             });
+            this.openSeaDragon.addOnceHandler('open', () => {
+                this._imageReady = true;
+                this._applyPendingFitRect();
+            });
             console.log('OpenSeadragon viewer initialized successfully:', this.openSeaDragon);
 
             this.openSeaDragon.isFullPage = () => this.isFullScreen();
@@ -721,6 +776,7 @@ class EdiromOpenseadragon extends HTMLElement {
             this.openSeaDragon.addHandler('page', (event) => {
                 // Keep the requested page in step with native navigation, so a rebuilt viewer opens here.
                 this.pagenumber = String(event.page + 1);
+                this._imageReady = false;
                 this._firePageChanged(event.page + 1);
 
                 // Re-render the visible overlays for the new page once its tiles
@@ -735,6 +791,10 @@ class EdiromOpenseadragon extends HTMLElement {
                     this._renderLayers();
                 };
                 this._onceTileReady(renderOverlays);
+                this._onceTileReady(() => {
+                    this._imageReady = true;
+                    this._applyPendingFitRect();
+                });
                 setTimeout(renderOverlays, 250);
 
                 if (!this._pendingZoneAfterPageChange) return;
@@ -1031,18 +1091,15 @@ class EdiromOpenseadragon extends HTMLElement {
      * @param {number} height - Height in image pixels.
      */
     fitImageRect(x, y, width, height) {
-        if (!this.openSeaDragon) return;
+        const pendingRect = { x: x, y: y, width: width, height: height };
+        if (!this.openSeaDragon || !this._imageReady) {
+            this._pendingFitRect = pendingRect;
+            return;
+        }
+
         const tiledImage = this.openSeaDragon.world.getItemAt(0);
         if (!tiledImage) {
-            // Tiles not loaded yet (e.g. a freshly created measure-based
-            // viewer): remember the rect and apply it once the image opens, so
-            // the zone is zoomed to instead of staying on the whole-image
-            // (home) view.
-            this._pendingFitRect = { x: x, y: y, width: width, height: height };
-            this.openSeaDragon.addOnceHandler('open', () => {
-                const r = this._pendingFitRect;
-                if (r) { this._pendingFitRect = null; this.fitImageRect(r.x, r.y, r.width, r.height); }
-            });
+            this._pendingFitRect = pendingRect;
             return;
         }
         this._pendingFitRect = null;
@@ -1050,6 +1107,12 @@ class EdiromOpenseadragon extends HTMLElement {
             Number(x), Number(y), Number(width), Number(height));
         // Smooth spring animation into the rect (animated, like _applyZone).
         this.openSeaDragon.viewport.fitBoundsWithConstraints(rect);
+    }
+
+    _applyPendingFitRect() {
+        const rect = this._pendingFitRect;
+        if (!rect) return;
+        this.fitImageRect(rect.x, rect.y, rect.width, rect.height);
     }
 
     // ---------------------------------------------------------------
@@ -1289,6 +1352,7 @@ class EdiromOpenseadragon extends HTMLElement {
         (this._overlayBadges || []).forEach(function (rec) {
             const visible = !rec.filterable || !me._zoneHiddenByFilter(rec.filters);
             rec.element.style.display = visible ? '' : 'none';
+            rec.element.style.visibility = visible ? '' : 'hidden';
             if (visible) containerHasVisible[rec.containerId] = true;
         });
 

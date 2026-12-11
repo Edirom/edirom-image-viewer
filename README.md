@@ -21,7 +21,7 @@ This web component displays IIIF images using the [OpenSeadragon](https://opense
 - **Annotation Overlays** (`annotations-data` / `show-annotations`): Render clickable annotation badges on top of the current image, with a persistent show/hide toggle, category/priority filtering (`visible-categories` / `visible-priorities`), and component-rendered hover tooltips (host-supplied HTML via the `tooltip` field).
 - **Rectangle Fit** (`fitrect`): Fit the viewport to an arbitrary image-pixel rectangle.
 - **View Mode** (`view-mode`): Declarative view-mode attribute that is recorded and re-broadcast for host code to react to.
-- **Host-Driven Overlay Styling** (`overlay-stylesheets`): The component has no built-in knowledge of any file path, preference API, or icon system (e.g. FontAwesome, Material Symbols) — the host supplies which of its own already-loaded stylesheets to clone into the shadow root, and which icon markup (if any) to render per zone via `iconHtml`, keeping the component reusable outside Edirom-Online-Frontend.
+- **Host-Driven Overlay Styling** (`overlay-stylesheets` / `overlay-scope`): The component has no built-in knowledge of any file path, preference API, or icon system (e.g. FontAwesome, Material Symbols) — the host supplies which of its own already-loaded stylesheets to clone into the shadow root, and which icon markup (if any) to render per zone via `iconHtml`, keeping the component reusable outside Edirom-Online-Frontend. Because the shadow boundary also removes the host-side ancestor chain, the host may name the ancestor scope its CSS is written against (e.g. `ediromWindow`) via `overlay-scope`; the component recreates that scope around the overlay layer so selectors such as `.ediromWindow .annotation .annotIcon` keep matching.
 
 ## License
 
@@ -114,6 +114,7 @@ This applies to `pagenumber` attribute and all page-related methods. The compone
 | `fitrect`                | string  | Fit the viewport to an image-pixel rectangle `"x,y,width,height"`. An optional trailing `,<nonce>` token re-fires the same fit. | `""` |
 | `view-mode`              | string  | Declarative view mode (e.g. `pageBasedView` / `measureBasedView`). Recorded and re-broadcast via the `view-mode-changed` event for host code to react to. | `""` |
 | `overlay-stylesheets`    | string  | JSON array of stylesheet hrefs (or href substrings) to clone into the shadow root, since main-document stylesheets do not cross the shadow boundary. Each entry is matched against already-loaded `<link rel="stylesheet">` tags in the host `<head>`; an entry with no match is used as a literal href. Example: `'["resources/css/annotation-style.css"]'`. | `"[]"` |
+| `overlay-scope`          | string  | Whitespace-separated CSS class names that must exist inside the shadow root so host-supplied overlay stylesheets keep matching. The host's light-DOM ancestor chain does not cross the shadow boundary, so an edition rule such as `.ediromWindow .annotation .annotIcon` needs the `.ediromWindow` scope recreated around the overlay layer. The component applies these classes to its viewer container; changing the value replaces only the classes it applied previously. Example: `'ediromWindow'`. | `""` |
 
 ## Public Methods
 
@@ -400,7 +401,7 @@ Whenever `visible-categories` or `visible-priorities` changes (including when se
 
 The component contract tests use Node.js's built-in `node:test` runner and do not require a browser or additional test dependencies. Browser APIs and OpenSeadragon are mocked so the tests remain deterministic and do not load remote images.
 
-The tests in `tests/edirom-image-viewer.contract.test.js` cover bubbling attribute-update events, tile-source rebuild and page-total notifications, OpenSeadragon option updates, trigger attributes, live `clicktozoom` updates, universal `zones-data` updates, nonce-aware `zone` navigation, and connected-callback creation of the viewer container while reusing a host-provided OpenSeadragon instance.
+The tests in `tests/edirom-image-viewer.contract.test.js` cover bubbling attribute-update events, tile-source rebuild and page-total notifications, OpenSeadragon option updates, trigger attributes, live `clicktozoom` updates, universal `zones-data` updates, nonce-aware `zone` navigation, deferred `fitrect` application, and connected-callback creation of the viewer container while reusing a host-provided OpenSeadragon instance.
 
 Run the component contract tests from the repository root:
 
