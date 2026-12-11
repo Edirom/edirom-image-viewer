@@ -1434,6 +1434,12 @@ class EdiromOpenseadragon extends HTMLElement {
                 if (zone.dataId != null) container.dataset.ediromAnnotId = zone.dataId;
                 me._overlayContainers[containerId] = container;
                 me.addImageOverlay(container, x, y, width, height);
+            } else if (zone.containerClass) {
+                const classes = new Set(container.className.split(/\s+/).filter(Boolean));
+                zone.containerClass.split(/\s+/).filter(Boolean).forEach(function (className) {
+                    classes.add(className);
+                });
+                container.className = Array.from(classes).join(' ');
             }
 
             const inner = document.createElement('div');

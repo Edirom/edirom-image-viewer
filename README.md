@@ -18,7 +18,7 @@ This web component displays IIIF images using the [OpenSeadragon](https://opense
 - **Custom Configuration**: Pass advanced OpenSeadragon options via JSON
 - **Event Communication**: Custom events for state changes
 - **Region Navigation** (`zones-data` / `zone`): Define a lookup map of named regions (zones) and jump to any of them with pixel-precise, aspect-preserving viewport fits, including automatic cross-page navigation. All navigable regions — including music measures/bars and MEI `<mdiv>` movements — are expressed as ordinary zone entries; the host chooses the key convention (e.g. namespaced `measure:...` / `mdiv:...` keys).
-- **Annotation Overlays** (`annotations-data` / `show-annotations`): Render clickable annotation badges on top of the current image, with a persistent show/hide toggle, category/priority filtering (`visible-categories` / `visible-priorities`), and component-rendered hover tooltips (host-supplied HTML via the `tooltip` field).
+- **Annotation Overlays** (`annotations-data` / `show-annotations`): Render clickable annotation badges on top of the current image, with a persistent show/hide toggle, category/priority filtering (`hidden-filters`), and component-rendered hover tooltips (host-supplied HTML via the `tooltip` field).
 - **Rectangle Fit** (`fitrect`): Fit the viewport to an arbitrary image-pixel rectangle.
 - **View Mode** (`view-mode`): Declarative view-mode attribute that is recorded and re-broadcast for host code to react to.
 - **Host-Driven Overlay Styling** (`overlay-stylesheets` / `overlay-scope`): The component has no built-in knowledge of any file path, preference API, or icon system (e.g. FontAwesome, Material Symbols) — the host supplies which of its own already-loaded stylesheets to clone into the shadow root, and which icon markup (if any) to render per zone via `iconHtml`, keeping the component reusable outside Edirom-Online-Frontend. Because the shadow boundary also removes the host-side ancestor chain, the host may name the ancestor scope its CSS is written against (e.g. `ediromWindow`) via `overlay-scope`; the component recreates that scope around the overlay layer so selectors such as `.ediromWindow .annotation .annotIcon` keep matching.
@@ -105,12 +105,11 @@ This applies to `pagenumber` attribute and all page-related methods. The compone
 | `triggerhome`            | boolean | Trigger home position reset (set to `"true"` to reset view to initial state).                                                                            | `"false"` |
 | `triggerfullscreen`      | boolean | Trigger fullscreen mode toggle (set to `"true"` to toggle fullscreen).                                                                                   | `"false"` |
 | `openseadragon-options`  | string  | JSON object with additional OpenSeadragon configuration options. Example: `'{"showNavigator": true}'`                             | `""`     |
-| `zones-data`             | string  | JSON object mapping zone keys to zone objects. Each zone: `{ page: number, ulx: number, uly: number, lrx: number, lry: number, containerClass, innerClass, label, group, title, tooltip, fn, dataId, filters, iconHtml, symbol }` (all optional besides coordinates). `iconHtml` is host-supplied markup (e.g. `<edirom-icon name="...">`) inserted as-is into the zone's badge — the component has no opinion on what icon system, if any, is used. `symbol` is a host-supplied font glyph `{ text, fontFamily?, viewBox, unitsPerEm?, width?, height? }`: the component draws `text` in `fontFamily` as SVG text inside an `<svg>` whose `viewBox` is the glyph's ink box in font design units (`unitsPerEm` per em, default 1000; origin at the glyph origin, y down) with `preserveAspectRatio="xMidYMid meet"`, so the visible shape is centred in the badge by geometry. The glyph is hidden until its font has loaded, and the badge gets the class `edirom-symbol`. Also used for measures and movements via host-chosen namespaced keys. See [Region Navigation](#region-navigation) for details. | `"{}"` |
+| `zones-data`             | string  | JSON object mapping zone keys to zone objects. Each zone: `{ page: number, ulx: number, uly: number, lrx: number, lry: number, containerClass, innerClass, label, group, title, tooltip, fn, dataId, filters, iconHtml, symbol }` (all optional besides coordinates). Zones sharing a `group` share a container, which retains the `containerClass` values of all grouped zones. `iconHtml` is host-supplied markup (e.g. `<edirom-icon name="...">`) inserted as-is into the zone's badge — the component has no opinion on what icon system, if any, is used. `symbol` is a host-supplied font glyph `{ text, fontFamily?, viewBox, unitsPerEm?, width?, height? }`: the component draws `text` in `fontFamily` as SVG text inside an `<svg>` whose `viewBox` is the glyph's ink box in font design units (`unitsPerEm` per em, default 1000; origin at the glyph origin, y down) with `preserveAspectRatio="xMidYMid meet"`, so the visible shape is centred in the badge by geometry. The glyph is hidden until its font has loaded, and the badge gets the class `edirom-symbol`. Also used for measures and movements via host-chosen namespaced keys. See [Region Navigation](#region-navigation) for details. | `"{}"` |
 | `zone`                   | string  | Key of the zone to navigate to. Must exist in `zones-data`. Setting this attribute triggers navigation to the zone. Append `\|<nonce>` to re-fire navigation to the same zone. | `""` |
-| `annotations-data`       | string  | JSON array of annotation overlays. Each entry: `{ idPrefix, id, title, uri, categories, priority, fn, tooltip, plist }`, where `tooltip` is optional host-supplied HTML rendered by the component on hover and `plist` is an array of image-pixel regions `{ id, ulx, uly, lrx, lry, type }`. Rendered as clickable badges. See [Annotation Overlays](#annotation-overlays). | `"[]"` |
+| `annotations-data`       | string  | JSON array of annotation overlays. Each entry: `{ idPrefix, id, title, uri, categories, priority, fn, tooltip, plist }`. `categories` may contain multiple space-separated category ids; `tooltip` is optional host-supplied HTML rendered by the component on hover, and `plist` is an array of image-pixel regions `{ id, ulx, uly, lrx, lry, type }`. Rendered as clickable badges. See [Annotation Overlays](#annotation-overlays). | `"[]"` |
 | `show-annotations`       | boolean | Show/hide the rendered annotation overlays. Toggles `visibility` without discarding `annotations-data`; the last state persists across page changes. | `false` |
-| `visible-categories`     | string  | JSON array of category ids that should remain visible. `["undefined"]` (no category taxonomy) or absent shows all; `[]` hides all; otherwise a badge is shown only if one of its categories is listed. See [Annotation Overlays](#annotation-overlays). | `null` |
-| `visible-priorities`     | string  | JSON array of priority ids that should remain visible. Same `["undefined"]` / `[]` / list semantics as `visible-categories`. A badge is shown only when it passes **both** filters. | `null` |
+| `hidden-filters`         | string  | JSON array of category or priority ids to hide. An annotation is hidden if any id in its `categories` or `priority` matches an entry. | `null` |
 | `fitrect`                | string  | Fit the viewport to an image-pixel rectangle `"x,y,width,height"`. An optional trailing `,<nonce>` token re-fires the same fit. | `""` |
 | `view-mode`              | string  | Declarative view mode (e.g. `pageBasedView` / `measureBasedView`). Recorded and re-broadcast via the `view-mode-changed` event for host code to react to. | `""` |
 | `overlay-stylesheets`    | string  | JSON array of stylesheet hrefs (or href substrings) to clone into the shadow root, since main-document stylesheets do not cross the shadow boundary. Each entry is matched against already-loaded `<link rel="stylesheet">` tags in the host `<head>`; an entry with no match is used as a literal href. Example: `'["resources/css/annotation-style.css"]'`. | `"[]"` |
@@ -243,7 +242,7 @@ The component also fires dedicated semantic events:
 | `image-ready`        | —                            | The image/tiles have finished loading. |
 | `annotation-click`   | `{ id, uri, fn, title, element }` | An annotation badge is clicked. |
 | `annotation-mouseenter` / `annotation-mouseleave` | `{ id, uri, fn, title, element }` | The pointer enters/leaves an annotation badge. |
-| `annotation-filter-changed` | `{ visibleCategories, visiblePriorities }` | `visible-categories` or `visible-priorities` changes (incl. externally). |
+| `annotation-filter-changed` | `{ hiddenFilters }` | The `hidden-filters` value changes (including when set externally). |
 
 ```javascript
 viewer.addEventListener('page-changed', (event) => {
@@ -346,11 +345,11 @@ viewer.addEventListener('view-mode-changed', (event) => {
 
 ## Annotation Overlays
 
-The component renders clickable **annotation badges** on top of the current image using a **push/persist model**: the host pushes the full set of annotations via `annotations-data`, toggles their visibility via `show-annotations`, and narrows them down by category/priority via `visible-categories` / `visible-priorities`. The component owns all rendering, showing, hiding and filtering — the host never touches the DOM.
+The component renders clickable **annotation badges** on top of the current image using a **push/persist model**: the host pushes the full set of annotations via `annotations-data`, toggles their visibility via `show-annotations`, and passes excluded category/priority ids via `hidden-filters`. The component owns all rendering, showing, hiding and filtering — the host never touches the DOM.
 
 ### `annotations-data` format
 
-`annotations-data` is a JSON **array** of annotation descriptors. Annotations pointing at the same region share one stacked container, and each badge carries the CSS classes `annotIcon {categories} {priority} {type}` so edition stylesheets can target them:
+`annotations-data` is a JSON **array** of annotation descriptors. Annotations pointing at the same region share one stacked container, and each badge carries the CSS classes `annotIcon {categories} {priority} {type}` so edition stylesheets can target them. `categories` may contain multiple space-separated category ids:
 
 ```js
 viewer.setAttribute('annotations-data', JSON.stringify([
@@ -359,7 +358,7 @@ viewer.setAttribute('annotations-data', JSON.stringify([
         id: 'annot1',
         title: 'Slur added',
         uri: 'xmldb:exist:///db/.../annot1.xml',
-        categories: 'wega.annotation.category.bogensetzung',
+        categories: 'wega.annotation.category.bogensetzung wega.annotation.category.editorial',
         priority: 'ediromAnnotPrio1',
         fn: '',                       // host click action (opaque to the component)
         tooltip: '<div class="annotTip">…host-supplied HTML…</div>', // rendered by the component on hover
@@ -376,24 +375,21 @@ Each badge dispatches `annotation-click`, `annotation-mouseenter` and `annotatio
 
 ### Category & priority filtering
 
-`visible-categories` and `visible-priorities` are JSON arrays of the category / priority ids that should remain visible. A badge is shown only when it passes **both** filters (one of its categories is listed **and** its priority is listed). The sentinel values mirror the host's filter menus:
+The host sets `hidden-filters` to a JSON array containing the ids of unchecked category and priority items. The component treats these ids as opaque tokens and hides a badge if **any** of its category ids or its priority id is in that array. Thus, for an annotation with multiple categories, all its categories must remain checked for the badge to stay visible; an unchecked assigned category or priority hides it.
 
-| Value | Meaning |
+| `hidden-filters` value | Meaning |
 | --- | --- |
-| absent / `null` | no filter pushed yet — show all |
-| `["undefined"]` | the edition has no such taxonomy — show all |
-| `[]` | every item unchecked — hide all |
-| `["catA", "catB"]` | show only badges whose category/priority is listed |
+| absent / `null` / `[]` | no items are excluded — show all |
+| `["catA", "priority-low"]` | hide badges with either excluded id |
 
 ```js
-// show only the "bogensetzung" category, any priority
-viewer.setAttribute('visible-categories', JSON.stringify(['wega.annotation.category.bogensetzung']));
-viewer.setAttribute('visible-priorities', JSON.stringify(['undefined']));
+// Hide annotations assigned to the "bogensetzung" category.
+viewer.setAttribute('hidden-filters', JSON.stringify(['wega.annotation.category.bogensetzung']));
 ```
 
 Filtering hides individual badges via `display`, and a stacked container is hidden once none of its badges pass the filter. Both `show-annotations` and the filters toggle `visibility` (not `display`) at the container level so OpenSeadragon redraws don't override the hide. The chosen show/hide state and filter are remembered and re-applied to every freshly rendered page, so they persist across page navigation until changed.
 
-Whenever `visible-categories` or `visible-priorities` changes (including when set externally, e.g. via DevTools), the component dispatches an `annotation-filter-changed` CustomEvent with `detail = { visibleCategories, visiblePriorities }` (the current filter arrays, or `null` for "no filter"). The host can listen for it to keep its own filter UI (e.g. menu checkboxes) in sync with the component's state.
+Whenever `hidden-filters` changes (including when set externally, e.g. via DevTools), the component dispatches an `annotation-filter-changed` CustomEvent with `detail = { hiddenFilters }`. The host can listen for it to keep its own filter UI (e.g. menu checkboxes) in sync with the component's state.
 
 ## Testing
 

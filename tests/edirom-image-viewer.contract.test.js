@@ -280,6 +280,47 @@ test('zones-data updates the universal zone lookup map', () => {
     unmountViewer(viewer);
 });
 
+test('grouped overlays keep each zone type class as measures are toggled', () => {
+    const viewer = mountViewer();
+    viewer.openSeaDragon = { currentPage: () => 0 };
+    viewer.addImageOverlay = () => {};
+    viewer.removeOverlay = () => {};
+    viewer._zonesData = {
+        'measure:1': {
+            type: 'measure',
+            page: 1,
+            ulx: 10,
+            uly: 20,
+            lrx: 30,
+            lry: 40,
+            containerClass: 'measure',
+            group: 'shared-region'
+        },
+        'annotation:1': {
+            type: 'annotation',
+            page: 1,
+            ulx: 10,
+            uly: 20,
+            lrx: 30,
+            lry: 40,
+            containerClass: 'annotation',
+            innerClass: 'annotIcon ediromAnnotPrio1',
+            group: 'shared-region'
+        }
+    };
+    viewer._visibleTypes = ['measure', 'annotation'];
+
+    viewer._renderOverlays();
+
+    assert.equal(viewer._overlayContainers['shared-region'].className, 'measure annotation');
+
+    viewer._visibleTypes = ['annotation'];
+    viewer._renderOverlays();
+
+    assert.equal(viewer._overlayContainers['shared-region'].className, 'annotation');
+    unmountViewer(viewer);
+});
+
 test('zone strips a nonce and delegates navigation by key', () => {
     const viewer = mountViewer();
     let appliedKey;
