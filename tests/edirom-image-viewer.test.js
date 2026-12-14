@@ -322,7 +322,7 @@ test('_applyOverlayVisibility hides a badge matching a hidden category', () => {
     assert.equal(sharedContainer.style.visibility, '');
 });
 
-test('_applyOverlayVisibility uses OR within taxonomy filter groups', () => {
+test('_applyOverlayVisibility uses OR within taxonomy groups and hides all unchecked classes', () => {
     const viewer = createViewer();
     const mixedCategory = { style: {} };
     const onlyHiddenCategory = { style: {} };
@@ -358,6 +358,11 @@ test('_applyOverlayVisibility uses OR within taxonomy filter groups', () => {
 
     assert.equal(mixedCategory.style.display, '');
     assert.equal(onlyHiddenCategory.style.display, 'none');
+
+    viewer._hiddenFilters = ['category:articulation', 'category:phrasing'];
+    viewer._applyOverlayVisibility();
+
+    assert.equal(mixedCategory.style.display, 'none');
 });
 
 test('_applyOverlayVisibility still applies filters across taxonomy groups', () => {
