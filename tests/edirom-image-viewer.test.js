@@ -322,6 +322,65 @@ test('_applyOverlayVisibility hides a badge matching a hidden category', () => {
     assert.equal(sharedContainer.style.visibility, '');
 });
 
+test('_applyOverlayVisibility uses OR within taxonomy filter groups', () => {
+    const viewer = createViewer();
+    const mixedCategory = { style: {} };
+    const onlyHiddenCategory = { style: {} };
+    const container = { style: {} };
+    viewer._hiddenFilters = ['category:articulation'];
+    viewer._overlayBadges = [
+        {
+            element: mixedCategory,
+            containerId: 'mixed',
+            filters: [],
+            filterGroups: {
+                ediromCategory: ['category:articulation', 'category:phrasing'],
+                ediromPriority: ['priority:high']
+            },
+            filterable: true
+        },
+        {
+            element: onlyHiddenCategory,
+            containerId: 'only-hidden',
+            filters: [],
+            filterGroups: {
+                ediromCategory: ['category:articulation']
+            },
+            filterable: true
+        }
+    ];
+    viewer._overlayContainers = {
+        mixed: container,
+        'only-hidden': { style: {} }
+    };
+
+    viewer._applyOverlayVisibility();
+
+    assert.equal(mixedCategory.style.display, '');
+    assert.equal(onlyHiddenCategory.style.display, 'none');
+});
+
+test('_applyOverlayVisibility still applies filters across taxonomy groups', () => {
+    const viewer = createViewer();
+    const badge = { style: {} };
+    viewer._hiddenFilters = ['priority:low'];
+    viewer._overlayBadges = [{
+        element: badge,
+        containerId: 'annotation',
+        filters: [],
+        filterGroups: {
+            ediromCategory: ['category:articulation', 'category:phrasing'],
+            ediromPriority: ['priority:low']
+        },
+        filterable: true
+    }];
+    viewer._overlayContainers = { annotation: { style: {} } };
+
+    viewer._applyOverlayVisibility();
+
+    assert.equal(badge.style.display, 'none');
+});
+
 test('setZoom clamps the requested level to viewport limits', () => {
     const viewer = createViewer();
     let appliedZoom = null;

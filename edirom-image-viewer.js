@@ -37,9 +37,12 @@
  *   lrx?: number, lry?: number, containerClass?: string, innerClass?: string,
  *   label?: string, group?: string, title?: string, tooltip?: string,
  *   fn?: string, dataId?: string, filters?: string,
+ *   filterGroups?: Object<string, string[]>,
  *   symbol?: { text: string, fontFamily?: string, viewBox: string,
  *   unitsPerEm?: number, width?: number, height?: number } }. `filters` is a
  *   space-separated list of opaque filter tokens used by `hidden-filters`.
+ *   `filterGroups` maps taxonomy ids to the zone's tokens in that taxonomy;
+ *   the zone is hidden for a taxonomy only when all its tokens are hidden.
  *   `symbol` is a font glyph the host passes for the component to draw, centred
  *   in the badge by `viewBox` (the glyph's ink box in font units).
  *   The `type` is an opaque string the host assigns (e.g. "measure", "mdiv",
@@ -1314,16 +1317,28 @@ class EdiromOpenseadragon extends HTMLElement {
     }
 
     /**
-     * Whether a zone should be HIDDEN by the current `hidden-filters` set: true
-     * when any of the zone's opaque filter tokens is in the hidden set. With no
-     * hidden set (null / empty) nothing is hidden. This single exclusion rule
-     * replaces the old per-axis category/priority matching and stays agnostic
-     * of what the tokens mean.
+     * Whether a zone should be HIDDEN by the current `hidden-filters` set.
+     * Ungrouped zones use the generic any-token rule. Grouped zones (such as
+     * annotations) are hidden only when every token in one taxonomy is hidden.
      * @private
      */
-    _zoneHiddenByFilter(tokens) {
+    _zoneHiddenByFilter(tokens, filterGroups) {
         const hidden = this._hiddenFilters;
         if (!Array.isArray(hidden) || hidden.length === 0) return false;
+
+        const groups = filterGroups && typeof filterGroups === 'object'
+            ? Object.keys(filterGroups) : [];
+        if (groups.length > 0) {
+            return groups.some(function (taxonomyId) {
+                const groupTokens = filterGroups[taxonomyId];
+                return Array.isArray(groupTokens) &&
+                    groupTokens.length > 0 &&
+                    groupTokens.every(function (token) {
+                        return hidden.indexOf(token) !== -1;
+                    });
+            });
+        }
+
         for (let i = 0; i < tokens.length; i++) {
             if (hidden.indexOf(tokens[i]) !== -1) return true;
         }
@@ -1350,7 +1365,8 @@ class EdiromOpenseadragon extends HTMLElement {
         const containerHasVisible = {};
 
         (this._overlayBadges || []).forEach(function (rec) {
-            const visible = !rec.filterable || !me._zoneHiddenByFilter(rec.filters);
+            const visible = !rec.filterable ||
+                !me._zoneHiddenByFilter(rec.filters, rec.filterGroups);
             rec.element.style.display = visible ? '' : 'none';
             rec.element.style.visibility = visible ? '' : 'hidden';
             if (visible) containerHasVisible[rec.containerId] = true;
@@ -1459,15 +1475,19 @@ class EdiromOpenseadragon extends HTMLElement {
             container.appendChild(inner);
 
             // Track the inner element so the generic filter can toggle it.
-            // `filters` are the zone's opaque filter tokens; `filterable` is
-            // true only for zones carrying at least one token (e.g. annotations),
-            // so non-filterable zones (measure labels) always stay visible.
+            // `filters` are generic opaque tokens; `filterGroups` preserve
+            // taxonomy-level matching for annotations. Non-filterable zones
+            // (e.g. measure labels) always stay visible.
             const filterTokens = String(zone.filters || '').split(/\s+/).filter(Boolean);
+            const filterGroups = zone.filterGroups && typeof zone.filterGroups === 'object'
+                ? zone.filterGroups : null;
             me._overlayBadges.push({
                 element: inner,
                 containerId: containerId,
                 filters: filterTokens,
-                filterable: filterTokens.length > 0
+                filterGroups: filterGroups,
+                filterable: filterTokens.length > 0 ||
+                    (filterGroups != null && Object.keys(filterGroups).length > 0)
             });
 
             const detail = {
